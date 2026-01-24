@@ -1,0 +1,7 @@
+# This file ensures the data/train/ directory is tracked by Git
+# while excluding actual image files (*.jpg, *.png, etc.)
+#
+# Training images should be placed here locally:
+# Place your training tape inspection images in this directory
+#
+# The directory structure is preserved in Git, but image files are not uploaded

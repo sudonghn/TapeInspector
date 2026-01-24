@@ -1,0 +1,8 @@
+# This file ensures the logs/ directory is tracked by Git
+# while excluding log files
+#
+# Log files generated during execution are stored here:
+# - Application logs with DEBUG, INFO, WARNING, ERROR messages
+# - Runtime information and debugging details
+#
+# These files are NOT uploaded to GitHub but preserved locally

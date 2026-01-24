@@ -16,13 +16,40 @@ env/
 *.swo
 *~
 
-# Project-specific
+# ============================================================================
+# DATA FILES - EXCLUDED (code only, data kept locally)
+# ============================================================================
+# Training and test images - NOT uploaded
+data/train/*
+data/test/*
+!data/train/.gitkeep
+!data/test/.gitkeep
+
+# Trained models - NOT uploaded (generated locally during training)
 models/*.npy
 models/*.json
-results/*/
-logs/
+models/*.pkl
+!models/.gitkeep
+
+# Detection results - NOT uploaded (generated during runtime)
+results/**/*
+!results/.gitkeep
+!results/monitoring/.gitkeep
+
+# Logs - NOT uploaded
+logs/**/*
 *.log
+!logs/.gitkeep
 
 # OS
 .DS_Store
 Thumbs.db
+
+# ============================================================================
+# WHAT IS UPLOADED (Code & Documentation)
+# ============================================================================
+# Python source files: config.py, preprocessor.py, engine.py, main.py, etc.
+# Documentation: README.md, ALIGNMENT_GUIDE.md, GITHUB_PUSH_GUIDE.md, etc.
+# Configuration: requirements.txt, .gitignore
+# Scripts: quick_start.py, push_to_github.py, install_and_push.ps1
+# ============================================================================

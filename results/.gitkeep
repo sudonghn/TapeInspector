@@ -1,0 +1,10 @@
+# This file ensures the results/ directory is tracked by Git
+# while excluding generated result files
+#
+# Detection results are stored here locally:
+# - Visualized images with red contour highlighting
+# - Heatmap images showing anomaly confidence
+# - log.csv with detection audit trail
+# - monitoring/ subdirectory with real-time monitoring results
+#
+# These files are NOT uploaded to GitHub but preserved locally

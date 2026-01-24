@@ -1,0 +1,9 @@
+# This file ensures the models/ directory is tracked by Git
+# while excluding trained model files
+#
+# Model files generated during training are stored here locally:
+# - mean_image.npy (mean template from training)
+# - std_dev_image.npy (standard deviation from training)
+# - metadata.json (model metadata)
+#
+# These files are NOT uploaded to GitHub but preserved locally
