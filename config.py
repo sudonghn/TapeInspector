@@ -37,10 +37,16 @@ GAUSSIAN_SIGMA = 1.0
 # ============================================================================
 # Anomaly Detection Thresholds
 # ============================================================================
-# SSIM (Structural Similarity Index) threshold
-# Range: [-1, 1], higher means more similar
-# Default: 0.95 means detecting anomalies when SSIM < 0.95
-SSIM_THRESHOLD = 0.95
+# [DEPRECATED] SSIM (Structural Similarity Index) threshold
+# NOTE: SSIM algorithm is no longer used. Next-Gen CNN uses reconstruction
+# error-based anomaly scoring instead. This parameter is kept for reference only.
+# SSIM_THRESHOLD = 0.75  # [DEPRECATED - Not used by Next-Gen]
+
+# Enable adaptive thresholding (automatically adjust threshold based on confidence)
+ENABLE_ADAPTIVE_THRESHOLD = True
+
+# Adaptive threshold adjustment margin (when threshold is near borderline)
+ADAPTIVE_THRESHOLD_MARGIN = 0.05
 
 # Absolute difference threshold (pixel-level)
 # Range: [0, 255], higher means stricter anomaly detection
@@ -50,6 +56,29 @@ ABSOLUTE_DIFF_THRESHOLD = 30
 # Standard deviation multiplier for anomaly detection
 # Pixel values exceeding mean ± (std_dev * this multiplier) are anomalous
 STD_DEV_MULTIPLIER = 2.0
+
+# ============================================================================
+# Shadow and Lighting Robustness Parameters
+# ============================================================================
+# Enable shadow removal preprocessing
+ENABLE_SHADOW_REMOVAL = True
+
+# Enable illumination normalization (divides by local brightness map)
+ENABLE_ILLUMINATION_NORMALIZATION = True
+
+# Shadow detection sensitivity (lower = more aggressive shadow removal)
+# Range: 0-255, default: 30
+SHADOW_DETECTION_THRESHOLD = 20
+
+# CLAHE parameters (Contrast Limited Adaptive Histogram Equalization)
+CLAHE_CLIP_LIMIT = 4.0  # Increased for better contrast in shadowed areas
+CLAHE_TILE_SIZE = 8
+
+# Multi-strategy shadow removal: try all methods and pick best SSIM
+ENABLE_MULTI_STRATEGY_SHADOW_REMOVAL = True
+
+# Enable multi-strategy preprocessing (use best result among strategies)
+ENABLE_MULTI_STRATEGY_DETECTION = True
 
 # ============================================================================
 # Pixel-Level Alignment and Feature Matching
@@ -65,7 +94,8 @@ ALIGNMENT_METHOD = "template_match"  # "template_match" or "feature_match"
 TEMPLATE_MATCH_METHOD = "cv2.TM_CCOEFF_NORMED"
 
 # Minimum confidence for template matching (0.0-1.0)
-TEMPLATE_MATCH_THRESHOLD = 0.8
+# Lower value = more tolerant to lighting/shadow variations
+TEMPLATE_MATCH_THRESHOLD = 0.5
 
 # Feature matching parameters (for ORB/SIFT)
 MAX_FEATURES = 500
@@ -156,10 +186,10 @@ SAVE_PREPROCESSED = False
 # Default Metadata
 # ============================================================================
 DEFAULT_METADATA = {
-    "version": "1.0.0",
-    "description": "TapeInspector Anomaly Detection Model",
+    "version": "3.0.0",
+    "description": "TapeInspector Next-Gen CNN Anomaly Detection Model",
     "algorithm": DETECTION_METHOD,
     "image_count": 0,
     "training_date": None,
-    "threshold": SSIM_THRESHOLD,
+    "threshold": 0.47,  # Updated to Next-Gen CNN threshold (was SSIM_THRESHOLD)
 }

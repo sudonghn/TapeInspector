@@ -25,11 +25,54 @@ data/test/*
 !data/train/.gitkeep
 !data/test/.gitkeep
 
+detection_output.txt
 # Trained models - NOT uploaded (generated locally during training)
 models/*.npy
 models/*.json
 models/*.pkl
+models/*.pt
+models/*.h5
+models/*.ckpt
 !models/.gitkeep
+
+# Output and logs
+output.txt
+train_output.txt
+detection_output.txt
+logs/**
+*.log
+!logs/.gitkeep
+
+# Results (keep markdown, ignore others)
+results/*
+!results/*.md
+
+# Windows/IDE scripts
+*.ps1
+*.bat
+*.swp
+
+# Jupyter/IPython
+*.ipynb
+.ipynb_checkpoints/
+
+# Personal/sensitive
+automation_report.json
+
+# Misc
+*.tmp
+*.bak
+
+# VSCode
+.vscode/
+
+# Ignore cache
+*.cache
+
+# OS
+.DS_Store
+Thumbs.db
+
 
 # Detection results - NOT uploaded (generated during runtime)
 results/**/*

@@ -15,6 +15,63 @@ import config
 logger = logging.getLogger(__name__)
 
 
+def detect_and_remove_black_edges(image: np.ndarray, threshold: int = 50, margin: int = 5) -> np.ndarray:
+    """
+    Detect and remove black edges/borders from images.
+    
+    This preprocessing step removes artifacts from image capture (e.g., camera framing)
+    that can negatively impact model training and anomaly detection.
+    
+    Uses row/column MEAN values (not max) to detect content boundaries.
+    This correctly identifies black edge rows even when they contain some bright pixels.
+    
+    Args:
+        image: Input image (BGR or grayscale)
+        threshold: Average pixel value threshold below which row/col is "black" (default 50)
+        margin: Safety margin to keep around actual content
+        
+    Returns:
+        Cropped image with black edges removed
+    """
+    try:
+        if len(image.shape) == 3:
+            gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        else:
+            gray = image
+        
+        # Use MEAN instead of MAX to detect content boundaries
+        # This correctly identifies black edge rows even if they have some bright pixels
+        row_mean = gray.mean(axis=1)
+        col_mean = gray.mean(axis=0)
+        
+        # Find rows and columns where average brightness > threshold
+        content_rows = np.where(row_mean > threshold)[0]
+        content_cols = np.where(col_mean > threshold)[0]
+        
+        if len(content_rows) == 0 or len(content_cols) == 0:
+            logger.warning("No content found in image, returning original")
+            return image
+        
+        top = max(0, content_rows[0] - margin)
+        bottom = min(image.shape[0], content_rows[-1] + margin + 1)
+        left = max(0, content_cols[0] - margin)
+        right = min(image.shape[1], content_cols[-1] + margin + 1)
+        
+        cropped = image[top:bottom, left:right]
+        rows_removed_top = top
+        rows_removed_bottom = image.shape[0] - bottom
+        cols_removed = image.shape[1] - (right - left)
+        
+        logger.debug(f"Removed black edges: top={rows_removed_top}px, bottom={rows_removed_bottom}px, "
+                    f"left={left}px, right={cols_removed}px. "
+                    f"Original {image.shape} -> {cropped.shape}")
+        
+        return cropped
+    except Exception as e:
+        logger.error(f"Error removing black edges: {str(e)}")
+        return image
+
+
 class ImagePreprocessor:
     """
     Image preprocessing class for industrial inspection systems.
@@ -56,6 +113,9 @@ class ImagePreprocessor:
             if image is None:
                 logger.error(f"Failed to load image: {image_path} (corrupted or unsupported format)")
                 return None
+            
+            # Remove black edges before processing
+            image = detect_and_remove_black_edges(image, threshold=30, margin=5)
             
             logger.debug(f"Loaded image: {image_path}, shape: {image.shape}")
             return image
@@ -166,6 +226,254 @@ class ImagePreprocessor:
         except Exception as e:
             logger.error(f"Error applying CLAHE: {str(e)}")
             return image
+
+    def shadow_removal(self, image: np.ndarray) -> np.ndarray:
+        """
+        Remove shadow and lighting artifacts using morphological operations and inpainting.
+        
+        This method helps reduce false positives caused by shadows or uneven lighting.
+        
+        Args:
+            image: Input grayscale image, uint8 or float32
+            
+        Returns:
+            np.ndarray: Image with reduced shadow effects (uint8)
+        """
+        try:
+            # Ensure image is uint8 for color conversion
+            if image.dtype != np.uint8:
+                if image.max() <= 1.0:
+                    image_u8 = (image * 255).astype(np.uint8)
+                else:
+                    image_u8 = image.astype(np.uint8)
+            else:
+                image_u8 = image.copy()
+            
+            if len(image_u8.shape) == 3:
+                gray = cv2.cvtColor(image_u8, cv2.COLOR_BGR2GRAY)
+            else:
+                gray = image_u8.copy()
+            
+            # Apply morphological opening to remove small shadows
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+            opened = cv2.morphologyEx(gray, cv2.MORPH_OPEN, kernel)
+            
+            # Apply morphological closing to fill gaps
+            kernel2 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+            closed = cv2.morphologyEx(opened, cv2.MORPH_CLOSE, kernel2)
+            
+            logger.debug("Applied shadow removal via morphological operations")
+            return closed
+        except Exception as e:
+            logger.error(f"Error in shadow removal: {str(e)}")
+            return image
+    
+    def shadow_removal_advanced(self, image: np.ndarray) -> np.ndarray:
+        """
+        Advanced shadow removal using LAB color space and adaptive thresholding.
+        
+        This method is more robust for industrial images with strong shadows.
+        
+        Args:
+            image: Input image (BGR or grayscale), uint8 or float32
+            
+        Returns:
+            np.ndarray: Shadow-corrected image (uint8)
+        """
+        try:
+            # Ensure image is uint8 (required by CLAHE and color conversion)
+            if image.dtype != np.uint8:
+                if image.max() <= 1.0:
+                    image = (image * 255).astype(np.uint8)
+                else:
+                    image = image.astype(np.uint8)
+            
+            # Convert to LAB color space for better shadow handling
+            if len(image.shape) == 2:
+                # If grayscale, convert to BGR first
+                image_bgr = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+            else:
+                image_bgr = image.copy()
+            
+            lab = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2LAB)
+            l, a, b = cv2.split(lab)
+            
+            # Apply CLAHE to L channel (lightness) with aggressive parameters
+            clahe = cv2.createCLAHE(clipLimit=4.0, tileGridSize=(8, 8))
+            l_enhanced = clahe.apply(l)
+            
+            # Detect shadow regions using adaptive thresholding
+            shadow_mask = cv2.adaptiveThreshold(
+                l, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, 
+                cv2.THRESH_BINARY_INV, 51, 10
+            )
+            
+            # Dilate mask to cover shadow boundaries
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+            shadow_mask = cv2.morphologyEx(shadow_mask, cv2.MORPH_CLOSE, kernel)
+            shadow_mask = cv2.morphologyEx(shadow_mask, cv2.MORPH_OPEN, kernel)
+            
+            # Inpaint shadow regions
+            shadow_mask_u8 = shadow_mask.astype(np.uint8)
+            l_inpainted = cv2.inpaint(l_enhanced, shadow_mask_u8, 3, cv2.INPAINT_TELEA)
+            
+            # Merge back
+            lab_enhanced = cv2.merge([l_inpainted, a, b])
+            result = cv2.cvtColor(lab_enhanced, cv2.COLOR_LAB2BGR)
+            
+            # Convert back to grayscale if input was grayscale
+            if len(image.shape) == 2:
+                result = cv2.cvtColor(result, cv2.COLOR_BGR2GRAY)
+            
+            logger.debug("Applied advanced LAB-based shadow removal")
+            return result
+        except Exception as e:
+            logger.error(f"Error in advanced shadow removal: {str(e)}")
+            return self.shadow_removal(image)  # Fallback to simple method
+    
+    def shadow_removal_gradient(self, image: np.ndarray) -> np.ndarray:
+        """
+        Shadow removal using gradient domain processing.
+        
+        Removes gradual illumination changes while preserving edges.
+        
+        Args:
+            image: Input grayscale image, uint8 or float32
+            
+        Returns:
+            np.ndarray: Illumination-corrected image (uint8)
+        """
+        try:
+            # Ensure image is uint8 for color conversion and medianBlur
+            if image.dtype != np.uint8:
+                if image.max() <= 1.0:
+                    image_u8 = (image * 255).astype(np.uint8)
+                else:
+                    image_u8 = image.astype(np.uint8)
+            else:
+                image_u8 = image.copy()
+            
+            if len(image_u8.shape) == 3:
+                gray = cv2.cvtColor(image_u8, cv2.COLOR_BGR2GRAY)
+            else:
+                gray = image_u8.copy()
+            
+            # Estimate background using large median blur (robust to outliers)
+            background = cv2.medianBlur(gray, 51)
+            
+            # Convert to float for computation
+            gray_float = gray.astype(np.float32)
+            
+            # Smooth the background
+            background = cv2.GaussianBlur(background, (51, 51), 0)
+            
+            # Subtract background (remove low-frequency illumination)
+            normalized = gray_float - background.astype(np.float32) + 128
+            
+            # Clip to valid range
+            normalized = np.clip(normalized, 0, 255).astype(np.uint8)
+            
+            # Apply mild histogram equalization
+            normalized = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(normalized)
+            
+            logger.debug("Applied gradient domain shadow removal")
+            return normalized
+        except Exception as e:
+            logger.error(f"Error in gradient shadow removal: {str(e)}")
+            return self.shadow_removal(image)
+
+    def illumination_normalization(self, image: np.ndarray) -> np.ndarray:
+        """
+        Normalize illumination using local binary patterns or adaptive methods.
+        
+        Compensates for uneven lighting while preserving edge information.
+        
+        Args:
+            image: Input grayscale image, uint8 or float32
+            
+        Returns:
+            np.ndarray: Illumination-normalized image (uint8)
+        """
+        try:
+            # Ensure image is uint8 for GaussianBlur
+            if image.dtype != np.uint8:
+                if image.max() <= 1.0:
+                    image_u8 = (image * 255).astype(np.uint8)
+                else:
+                    image_u8 = image.astype(np.uint8)
+            else:
+                image_u8 = image.copy()
+            
+            if len(image_u8.shape) == 3:
+                gray = cv2.cvtColor(image_u8, cv2.COLOR_BGR2GRAY)
+            else:
+                gray = image_u8.copy()
+            
+            # Create an illumination map using Gaussian blur (low-frequency component)
+            # Use smaller kernel to preserve more details
+            blurred = cv2.GaussianBlur(gray, (31, 31), 0)
+            
+            # Normalize by dividing the image by the illumination map (with offset to avoid division by zero)
+            illumination_map = cv2.add(blurred, 1).astype(np.float32)
+            normalized = (gray.astype(np.float32) / illumination_map) * 128.0
+            
+            # Clip values to valid range
+            normalized = np.clip(normalized, 0, 255).astype(np.uint8)
+            
+            logger.debug("Applied illumination normalization")
+            return normalized
+        except Exception as e:
+            logger.error(f"Error in illumination normalization: {str(e)}")
+            return image
+    
+    def illumination_normalization_dod(self, image: np.ndarray) -> np.ndarray:
+        """
+        Difference of Gaussians (DoG) based illumination normalization.
+        
+        Better preserves texture details while removing uneven lighting.
+        
+        Args:
+            image: Input grayscale image, uint8 or float32
+            
+        Returns:
+            np.ndarray: Normalized image (uint8)
+        """
+        try:
+            # Ensure image is uint8 for GaussianBlur
+            if image.dtype != np.uint8:
+                if image.max() <= 1.0:
+                    image_u8 = (image * 255).astype(np.uint8)
+                else:
+                    image_u8 = image.astype(np.uint8)
+            else:
+                image_u8 = image.copy()
+            
+            if len(image_u8.shape) == 3:
+                gray = cv2.cvtColor(image_u8, cv2.COLOR_BGR2GRAY)
+            else:
+                gray = image_u8.copy()
+            
+            # Two-scale Gaussian blur
+            blur_small = cv2.GaussianBlur(gray, (15, 15), 0)
+            blur_large = cv2.GaussianBlur(gray, (51, 51), 0)
+            
+            # Difference of Gaussians (edge enhancement)
+            dog = cv2.subtract(blur_small.astype(np.float32), blur_large.astype(np.float32))
+            
+            # Normalize to [0, 255]
+            dog_normalized = cv2.normalize(dog, None, 0, 255, cv2.NORM_MINMAX)
+            
+            # Combine with original using adaptive weighting
+            gray_float = gray.astype(np.float32)
+            result = 0.6 * gray_float + 0.4 * dog_normalized
+            
+            result = np.clip(result, 0, 255).astype(np.uint8)
+            
+            logger.debug("Applied DoG illumination normalization")
+            return result
+        except Exception as e:
+            logger.error(f"Error in DoG normalization: {str(e)}")
+            return self.illumination_normalization(image)
 
     def scale_image(self, image: np.ndarray, scale_factor: Optional[float] = None) -> np.ndarray:
         """
